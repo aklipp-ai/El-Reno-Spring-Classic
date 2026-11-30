@@ -107,3 +107,19 @@ Invoice amounts stay private. The publish file and the share link both strip the
 ## Printouts
 
 Every printout is sized for letter paper. The board grid prints landscape, and the team and field lists print portrait. Use the print buttons on the public page or in the admin Print tab.
+
+## Why a new published-data.js sometimes did not show up
+
+Two things used to hide an uploaded schedule. Both are fixed now.
+
+1. **The admin panel kept its own copy.** The admin board saved a draft in the
+   browser and loaded that draft first, so an older draft would keep showing
+   even after a newer `published-data.js` was uploaded. Every data file now
+   carries a `rev` value. When the file on the server has a different `rev`
+   than the saved draft, the draft is thrown away and the new file is loaded.
+2. **Browser caching.** The script tags now include a version query such as
+   `published-data.js?v=20270213r2`. Bump that string whenever you replace
+   `published-data.js` so browsers fetch the new copy.
+
+The Publish tab also stamps a fresh `rev` into the file it downloads, so a
+normal publish through the admin needs no manual edits.

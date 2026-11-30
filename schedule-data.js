@@ -147,7 +147,7 @@ const DEFAULT_DATA = {
       "time": "11:00 AM",
       "gender": "G",
       "a": "Duncan",
-      "b": "Santa Fe South",
+      "b": "Northwest Classen",
       "gno": "",
       "o1": "",
       "o2": "",
@@ -411,7 +411,7 @@ const DEFAULT_DATA = {
       "time": "7:00 PM",
       "gender": "G",
       "a": "El Reno",
-      "b": "Northwest Classen",
+      "b": "Santa Fe South",
       "gno": "",
       "o1": "",
       "o2": "",
@@ -454,7 +454,8 @@ const DEFAULT_DATA = {
       "num": 30,
       "id": "g11"
     }
-  ]
+  ],
+  "rev": "20270213-r2"
 };
 
 /* ================= shared helpers ================= */
@@ -506,20 +507,38 @@ const SD = (function(){
   }
 
   function getDraft(){
+    const live = liveData();
     try{
       const raw = localStorage.getItem(KEY_DRAFT);
-      if(raw) return JSON.parse(raw);
+      if(raw){
+        const d = JSON.parse(raw);
+        /* If the uploaded published-data.js is a different revision than the
+           saved draft, the draft is stale (left over from an older upload).
+           Throw it away so the new file actually shows up in the admin. */
+        if(!live || d.rev === live.rev) return d;
+        const fresh = clone(live);
+        localStorage.setItem(KEY_DRAFT, JSON.stringify(fresh));
+        return fresh;
+      }
     }catch(e){}
-    const live = liveData();
     return live ? clone(live) : clone(DEFAULT_DATA);
   }
   function saveDraft(d){
+    try{
+      const live = liveData();
+      if(live && live.rev) d.rev = live.rev;
+    }catch(e){}
     localStorage.setItem(KEY_DRAFT, JSON.stringify(d));
   }
   function getPublished(){
     try{
       const raw = localStorage.getItem(KEY_PUB);
-      if(raw) return JSON.parse(raw);
+      if(raw){
+        const p = JSON.parse(raw);
+        const live = liveData();
+        if(live && live.rev && p.rev && p.rev !== live.rev) return null;
+        return p;
+      }
     }catch(e){}
     return null;
   }

@@ -154,7 +154,7 @@ window.PUBLISHED_DATA = {
       "time": "11:00 AM",
       "gender": "G",
       "a": "Duncan",
-      "b": "Santa Fe South",
+      "b": "Northwest Classen",
       "gno": "",
       "o1": "",
       "o2": "",
@@ -418,7 +418,7 @@ window.PUBLISHED_DATA = {
       "time": "7:00 PM",
       "gender": "G",
       "a": "El Reno",
-      "b": "Northwest Classen",
+      "b": "Santa Fe South",
       "gno": "",
       "o1": "",
       "o2": "",
@@ -461,5 +461,6 @@ window.PUBLISHED_DATA = {
       "num": 30,
       "id": "g11"
     }
-  ]
+  ],
+  "rev": "20270213-r2"
 };

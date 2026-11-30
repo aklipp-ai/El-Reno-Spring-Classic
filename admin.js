@@ -576,6 +576,9 @@
   }
 
   function publishFile(){
+    /* Bump the revision on every publish so other browsers know the file
+       changed and drop their old cached copy instead of showing it. */
+    D.rev = 'r' + Date.now();
     const body = JSON.stringify(publicCopy(), null, 2);
     const header =
       '/* ============================================================\n' +
