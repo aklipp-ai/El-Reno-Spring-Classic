@@ -115,7 +115,7 @@ window.PUBLISHED_DATA = {
     },
     {
       "field": "f2",
-      "time": "9:00 AM",
+      "time": "11:00 AM",
       "gender": "G",
       "a": "Santa Fe South",
       "b": "Durant",
@@ -175,7 +175,7 @@ window.PUBLISHED_DATA = {
     },
     {
       "field": "f2",
-      "time": "11:00 AM",
+      "time": "9:00 AM",
       "gender": "G",
       "a": "Chickasha",
       "b": "Durant",
@@ -462,5 +462,5 @@ window.PUBLISHED_DATA = {
       "id": "g11"
     }
   ],
-  "rev": "20270213-r2"
+  "rev": "20270213-r3"
 };
