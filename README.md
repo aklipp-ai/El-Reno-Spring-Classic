@@ -92,6 +92,18 @@ Below that is Individual official pay sheets. Set the pay per game, default $50,
 
 Name matching is by exact spelling, ignoring case and extra spaces. If you type Jane Smith on one game and J. Smith on another, they become two sheets, so keep the spelling consistent.
 
+## Invoices
+
+The Invoices tab bills teams and anyone else connected to the event.
+
+Invoice settings at the top apply to every invoice: organization name, address, email, phone, invoice prefix, default amount, default due date, payment instructions, and terms. Set these once.
+
+Team invoices gives every team in the event a row with an invoice number, an amount, a paid checkbox, a date paid, and a note. Create missing invoices fills in one row per team at the default amount and numbers them in order. Print gives that team a single page. Print all team invoices prints every invoice in one job, one page per team. Print unpaid only does the same but skips anyone already marked paid. The line under the table shows how many teams are invoiced, how many are paid, and the billed, collected, and outstanding totals.
+
+Custom invoices covers anything that is not a team entry fee: officials, field rentals, gate help. New invoice adds a card with bill-to, address, email, invoice number, date, due date, date paid, any number of line items with quantity and rate, and a note. Each card prints on its own page with a PAID stamp when the box is checked.
+
+Invoice amounts stay private. The publish file and the share link both strip the invoice data, so teams and anyone with the public link never see what other teams were billed. The full backup from the Publish tab does include invoices, so keep that file to yourself.
+
 ## Printouts
 
 Every printout is sized for letter paper. The board grid prints landscape, and the team and field lists print portrait. Use the print buttons on the public page or in the admin Print tab.

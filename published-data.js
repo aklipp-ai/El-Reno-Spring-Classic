@@ -1,6 +1,6 @@
 /* ============================================================
    2027 El Reno Spring Classic - LIVE PUBLISHED SCHEDULE
-   Published: 11/20/2026, 4:56:11 PM
+   Published: 11/30/2026, 6:38:19 PM
    ------------------------------------------------------------
    This file is what the public site actually shows.
    Replace the existing published-data.js with this file.

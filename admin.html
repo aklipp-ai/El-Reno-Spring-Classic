@@ -36,6 +36,7 @@
         <button data-tab="schedule" class="on">Schedule</button>
         <button data-tab="teams">Teams</button>
         <button data-tab="officials">Officials</button>
+        <button data-tab="invoice">Invoices</button>
         <button data-tab="print">Print</button>
         <button data-tab="settings">Settings</button>
         <button data-tab="publish">Publish</button>
@@ -110,6 +111,59 @@
               </div>
             </div>
             <div style="margin-top:14px"><button class="btn primary" id="btnSaveTeams">Save rosters</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ INVOICES ============ -->
+      <section class="tabpane" id="pane-invoice">
+
+        <div class="panel">
+          <div class="panel-head"><h2>Invoice settings</h2><span class="hint">Used on every invoice</span></div>
+          <div class="panel-body">
+            <div class="form-2">
+              <div class="form-row"><label>Organization</label><input type="text" id="invOrg" placeholder="El Reno High School Soccer"></div>
+              <div class="form-row"><label>Address line 1</label><input type="text" id="invAddr1" placeholder="1000 Elm Street"></div>
+              <div class="form-row"><label>Address line 2</label><input type="text" id="invAddr2" placeholder="El Reno, OK 73036"></div>
+              <div class="form-row"><label>Email</label><input type="text" id="invEmail" placeholder="soccer@elreno.k12.ok.us"></div>
+              <div class="form-row"><label>Phone</label><input type="text" id="invPhone" placeholder="(405) 555-0100"></div>
+              <div class="form-row"><label>Invoice prefix</label><input type="text" id="invPrefix" placeholder="ERC-2027-"></div>
+              <div class="form-row"><label>Default amount ($)</label><input type="number" id="invFee" min="0" step="1" value="250"></div>
+              <div class="form-row"><label>Default due date</label><input type="text" id="invDue" placeholder="03/15/2027"></div>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label for="invPay">Payment instructions</label>
+              <textarea id="invPay" rows="3" class="mono-area" placeholder="Make checks payable to El Reno High School Soccer."></textarea>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label for="invTerms">Terms</label>
+              <textarea id="invTerms" rows="2" class="mono-area" placeholder="Payment is due by the date shown above."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>Team invoices</h2><span class="hint">One per team</span></div>
+          <div class="panel-body" style="padding:0">
+            <div class="board-scroll" style="max-height:none">
+              <table class="board inv-table" id="invTable"></table>
+            </div>
+          </div>
+          <div class="panel-body inv-actions">
+            <button class="btn sm" id="btnInvFill">Create missing invoices</button>
+            <button class="btn sm" id="btnInvPrintAll">Print all team invoices</button>
+            <button class="btn sm" id="btnInvPrintUnpaid">Print unpaid only</button>
+            <span class="hint" id="invStat"></span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>Custom invoices</h2><span class="hint">Officials, rentals, anything else</span></div>
+          <div class="panel-body">
+            <div style="margin-bottom:14px">
+              <button class="btn primary" id="btnInvNew">+ New invoice</button>
+            </div>
+            <div id="invCustomList"></div>
           </div>
         </div>
       </section>
