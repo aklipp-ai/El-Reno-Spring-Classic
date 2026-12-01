@@ -883,396 +883,509 @@
   }
 
 
-  /* ---------------- invoice tab ---------------- */
+  /* ---------------- invoice tab ----------------
+     Ported from the COPA El Reno invoice page so both tournaments bill the
+     same way. El Reno is the host school and is never billed. One invoice
+     holds every team a school is paying for, so a school entering a boys and
+     a girls side gets a single document. */
+
   const INV_DEFAULTS = {
-    settings: {
-      org: 'El Reno High School Soccer',
-      addr1: '', addr2: '', email: '', phone: '',
-      prefix: 'ERC-2027-', fee: 250, due: '',
-      pay: 'Make checks payable to El Reno High School Soccer.',
-      terms: 'Payment is due by the date shown above.'
-    },
-    teams: {},
-    custom: []
+    fee: 300,
+    from: 'EL RENO HIGH SCHOOL SOCCER',
+    payable: 'El Reno High School Soccer',
+    attn: 'Anthony Klipp',
+    address: '100 S. Bickford Ave., El Reno, OK 73036',
+    contact: 'If you have any questions concerning this invoice, contact Anthony Klipp, 405-320-3303, aklipp@elrenops.org'
   };
 
-  function inv(){
-    if(!D.invoices || typeof D.invoices !== 'object') D.invoices = SD.clone(INV_DEFAULTS);
+  const invState = { edit: null };
+
+  /* The host school enters teams but never pays an entry fee. */
+  function isHostTeam(name){
+    return /^el\s*reno\b/i.test(String(name || '').trim());
+  }
+
+  function invStore(){
+    if(!D.invoices || typeof D.invoices !== 'object' || Array.isArray(D.invoices)){
+      D.invoices = {};
+    }
     const i = D.invoices;
-    if(!i.settings || typeof i.settings !== 'object') i.settings = SD.clone(INV_DEFAULTS.settings);
-    Object.keys(INV_DEFAULTS.settings).forEach(k=>{
-      if(i.settings[k] === undefined) i.settings[k] = INV_DEFAULTS.settings[k];
+    if(!i.settings || typeof i.settings !== 'object') i.settings = {};
+    Object.keys(INV_DEFAULTS).forEach(k=>{
+      if(i.settings[k] === undefined || i.settings[k] === '') i.settings[k] = INV_DEFAULTS[k];
     });
-    if(!i.teams || typeof i.teams !== 'object') i.teams = {};
-    if(!Array.isArray(i.custom)) i.custom = [];
+    if(!Array.isArray(i.list)) i.list = [];
+    migrateInvoices(i);
     return i;
   }
 
+  /* Older builds stored one invoice per team in a map plus a separate custom
+     list. Fold whatever is there into the single list so nothing is lost. */
+  function migrateInvoices(i){
+    if(i.teams && typeof i.teams === 'object'){
+      Object.keys(i.teams).forEach(k=>{
+        const t = i.teams[k] || {};
+        const parts = SD.parseTeamKey(k);
+        if(!parts.name || isHostTeam(parts.name)) return;
+        i.list.push({
+          id: 'inv' + Math.random().toString(36).slice(2, 9),
+          no: t.num || '',
+          to: parts.name,
+          attn: '',
+          date: (D.event && D.event.date) || '',
+          teams: [{ gender: parts.gender, name: parts.name }],
+          extra: [],
+          note: t.note || ''
+        });
+      });
+      delete i.teams;
+    }
+    if(Array.isArray(i.custom)){
+      i.custom.forEach(c=>{
+        i.list.push({
+          id: c.id || ('inv' + Math.random().toString(36).slice(2, 9)),
+          no: c.num || '',
+          to: c.to || '',
+          attn: '',
+          date: c.date || (D.event && D.event.date) || '',
+          teams: [],
+          extra: (c.items || []).map(x=>({
+            label: x.desc || '', amount: Number(x.amt) || 0, qty: Number(x.qty) || 1
+          })),
+          note: c.note || ''
+        });
+      });
+      delete i.custom;
+    }
+  }
+
+  function invSettings(){ return invStore().settings; }
+  function invoiceFee(){ return Number(invSettings().fee) || 0; }
+  function invoiceList(){ return invStore().list; }
+
   function money(n){
-    const v = Number(n) || 0;
-    const s = v.toFixed(2);
-    const parts = s.split('.');
-    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-    return '$' + parts.join('.');
+    const v = Math.round((Number(n) || 0) * 100) / 100;
+    const body = Math.abs(v) % 1 === 0 ? String(Math.abs(v)) : Math.abs(v).toFixed(2);
+    return (v < 0 ? '-$' : '$') + body;
   }
 
-  function invNextNum(){
-    const i = inv();
-    const used = new Set();
-    Object.keys(i.teams).forEach(k=>{ if(i.teams[k] && i.teams[k].num) used.add(String(i.teams[k].num)); });
-    i.custom.forEach(c=>{ if(c.num) used.add(String(c.num)); });
-    const prefix = i.settings.prefix || '';
-    let n = 1;
-    while(used.has(prefix + String(n).padStart(2,'0'))) n++;
-    return prefix + String(n).padStart(2,'0');
-  }
-
-  function invTeamList(){
+  /* Every team that owes an entry fee, in schedule order. */
+  function billableTeams(){
     const out = [];
-    ['G','B'].forEach(g=>{
-      (D.teams[g] || []).forEach(name=>{
-        out.push({key: g + '|' + name, name: name, gender: g});
+    ['G', 'B'].forEach(k=>{
+      SD.teamsIn(D, k).forEach(name=>{
+        if(isHostTeam(name)) return;
+        out.push({ gender: k, name: name, div: k === 'G' ? 'Girls' : 'Boys' });
       });
     });
     return out;
   }
 
-  function fillInvSettings(){
-    const s = inv().settings;
-    const map = {invOrg:'org', invAddr1:'addr1', invAddr2:'addr2', invEmail:'email',
-      invPhone:'phone', invPrefix:'prefix', invFee:'fee', invDue:'due',
-      invPay:'pay', invTerms:'terms'};
-    Object.keys(map).forEach(id=>{
-      const el = $('#' + id);
-      if(el) el.value = s[map[id]] === undefined || s[map[id]] === null ? '' : s[map[id]];
-    });
+  function invDateLabel(v){
+    const s = String(v || '').trim();
+    /* The event date is stored MM/DD/YYYY. Accept ISO too so a date picker
+       value always prints correctly. */
+    if(/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) return s;
+    if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(5, 7) + '/' + s.slice(8, 10) + '/' + s.slice(0, 4);
+    return s;
   }
 
-  function bindInvSettings(){
-    const map = {invOrg:'org', invAddr1:'addr1', invAddr2:'addr2', invEmail:'email',
-      invPhone:'phone', invPrefix:'prefix', invFee:'fee', invDue:'due',
-      invPay:'pay', invTerms:'terms'};
-    Object.keys(map).forEach(id=>{
-      const el = $('#' + id);
-      if(!el || el.dataset.bound) return;
-      el.dataset.bound = '1';
-      el.addEventListener('input', ()=>{
-        const s = inv().settings;
-        s[map[id]] = (id === 'invFee') ? (parseFloat(el.value) || 0) : el.value;
-        save();
-        if(id === 'invFee' || id === 'invPrefix') renderInvoices();
-      });
-    });
+  function invTeamLabel(t){
+    return (t.gender === 'B' ? 'Boys' : 'Girls') + ' | ' + (t.name || 'Unknown team');
   }
 
-  function renderInvoices(){
-    bindInvSettings();
-    fillInvSettings();
-    renderInvTable();
-    renderInvCustom();
-  }
-
-  function renderInvTable(){
-    const tb = $('#invTable');
-    if(!tb) return;
-    const i = inv();
-    const list = invTeamList();
-    let html = '<thead><tr>'
-      + '<th>Team</th><th class="c-div">Div</th><th class="c-gno">Invoice #</th>'
-      + '<th class="c-money">Amount</th><th class="c-paid">Paid</th>'
-      + '<th class="c-date">Date paid</th><th>Note</th><th></th>'
-      + '</tr></thead><tbody>';
-    if(!list.length){
-      html += '<tr><td colspan="8" class="hint" style="padding:16px">No teams in the event yet.</td></tr>';
-    }
-    list.forEach(t=>{
-      const r = i.teams[t.key];
-      const has = !!r;
-      const amount = has ? (r.amount === '' || r.amount === undefined ? '' : r.amount) : '';
-      html += '<tr data-key="' + esc(t.key) + '">'
-        + '<td class="inv-team">' + esc(t.name) + '</td>'
-        + '<td class="c-div"><span class="div-tag ' + (t.gender === 'G' ? 'g' : 'b') + '">' + t.gender + '</span></td>'
-        + '<td class="c-gno"><input class="cell-in mono" data-k="num" value="' + esc(has ? (r.num || '') : '') + '" placeholder="auto"></td>'
-        + '<td class="c-money"><input class="cell-in mono" type="number" min="0" step="1" data-k="amount" value="' + esc(amount) + '" placeholder="0"></td>'
-        + '<td class="c-paid"><input type="checkbox" data-k="paid"' + (has && r.paid ? ' checked' : '') + '></td>'
-        + '<td class="c-date"><input class="cell-in" data-k="datePaid" value="' + esc(has ? (r.datePaid || '') : '') + '" placeholder=""></td>'
-        + '<td><input class="cell-in" data-k="note" value="' + esc(has ? (r.note || '') : '') + '" placeholder=""></td>'
-        + '<td class="c-print"><button class="btn sm" data-print-team="' + esc(t.key) + '">Print</button></td>'
-        + '</tr>';
-    });
-    html += '</tbody>';
-    tb.innerHTML = html;
-
-    tb.querySelectorAll('input[data-k]').forEach(inp=>{
-      inp.addEventListener('input', ()=>{
-        const tr = inp.closest('tr');
-        const key = tr.dataset.key;
-        const i2 = inv();
-        if(!i2.teams[key]) i2.teams[key] = {num:'', amount:i2.settings.fee, paid:false, datePaid:'', note:''};
-        const k = inp.dataset.k;
-        if(k === 'paid') i2.teams[key].paid = inp.checked;
-        else if(k === 'amount') i2.teams[key].amount = inp.value === '' ? '' : (parseFloat(inp.value) || 0);
-        else i2.teams[key][k] = inp.value;
-        save();
-        if(k === 'paid') updateInvStat();
-      });
-      inp.addEventListener('change', ()=>{ if(inp.dataset.k === 'paid') renderInvTable(); });
-    });
-
-    tb.querySelectorAll('[data-print-team]').forEach(btn=>{
-      btn.addEventListener('click', ()=> printTeamInvoices([btn.dataset.printTeam]));
-    });
-
-    updateInvStat();
-  }
-
-  function updateInvStat(){
-    const el = $('#invStat');
-    if(!el) return;
-    const i = inv();
-    const list = invTeamList();
-    let made = 0, paid = 0, total = 0, collected = 0;
-    list.forEach(t=>{
-      const r = i.teams[t.key];
-      if(!r) return;
-      made++;
-      const amt = Number(r.amount) || 0;
-      total += amt;
-      if(r.paid){ paid++; collected += amt; }
-    });
-    el.textContent = made + ' of ' + list.length + ' teams invoiced. '
-      + paid + ' paid. Billed ' + money(total) + ', collected ' + money(collected)
-      + ', outstanding ' + money(total - collected) + '.';
-  }
-
-  $('#btnInvFill').addEventListener('click', ()=>{
-    pushUndo();
-    const i = inv();
-    let n = 0;
-    invTeamList().forEach(t=>{
-      if(i.teams[t.key]) return;
-      i.teams[t.key] = {num: invNextNum(), amount: i.settings.fee, paid: false, datePaid: '', note: ''};
-      n++;
-    });
-    save();
-    renderInvoices();
-    toast(n ? 'Created ' + n + ' invoice' + (n === 1 ? '' : 's') : 'Every team already has an invoice');
-  });
-
-  /* ---------- invoice print ---------- */
-  function invHeaderBlock(){
-    const s = inv().settings;
-    const from = [s.org, s.addr1, s.addr2, s.email, s.phone].filter(Boolean).map(esc).join('<br>');
-    return from;
-  }
-
-  function invoicePageHtml(o, addBreak){
-    const s = inv().settings;
-    const items = o.items || [];
-    const total = items.reduce((a,it)=> a + (Number(it.qty) || 0) * (Number(it.rate) || 0), 0);
-    const rows = items.map(it=>{
-      const q = Number(it.qty) || 0, r = Number(it.rate) || 0;
-      return '<tr>'
-        + '<td>' + esc(it.desc || '') + '</td>'
-        + '<td class="inv-num">' + q + '</td>'
-        + '<td class="inv-num">' + money(r) + '</td>'
-        + '<td class="inv-num">' + money(q * r) + '</td>'
-        + '</tr>';
-    }).join('') || '<tr><td colspan="4" class="hint">No line items</td></tr>';
-    return '<div class="p-sheet' + (addBreak ? ' p-break' : '') + '">'
-      + '<div class="print-head"><img src="crest.png" alt=""><div>'
-      + '<div class="ph-t">Invoice</div>'
-      + '<div class="ph-s">' + esc(s.org || D.event.title) + '</div>'
-      + '</div></div>'
-      + '<div class="inv-top">'
-      + '<div class="inv-to">'
-      + '<div class="inv-lbl">Bill to</div>'
-      + '<div class="inv-to-name">' + esc(o.to || '') + '</div>'
-      + (o.addr ? '<div class="inv-to-line">' + esc(o.addr).replace(/\n/g, '<br>') + '</div>' : '')
-      + (o.email ? '<div class="inv-to-line">' + esc(o.email) + '</div>' : '')
-      + '</div>'
-      + '<div class="inv-meta"><table><tbody>'
-      + '<tr><td>Invoice</td><td class="inv-meta-v">' + esc(o.num || '') + '</td></tr>'
-      + '<tr><td>Date</td><td class="inv-meta-v">' + esc(o.date || '') + '</td></tr>'
-      + '<tr><td>Due</td><td class="inv-meta-v">' + esc(o.due || '') + '</td></tr>'
-      + '<tr><td>Event</td><td class="inv-meta-v">' + esc(D.event.date || '') + '</td></tr>'
-      + '</tbody></table></div>'
-      + '</div>'
-      + '<table class="p-table inv-items"><thead><tr>'
-      + '<th>Description</th><th class="inv-num">Qty</th><th class="inv-num">Rate</th><th class="inv-num">Amount</th>'
-      + '</tr></thead><tbody>' + rows + '</tbody></table>'
-      + '<div class="inv-totals"><table><tbody>'
-      + '<tr class="inv-total-row"><td>Total due</td><td class="inv-num">' + money(total) + '</td></tr>'
-      + '</tbody></table></div>'
-      + (o.paid ? '<div class="inv-paid">PAID' + (o.datePaid ? ' ' + esc(o.datePaid) : '') + '</div>' : '')
-      + (o.note ? '<div class="inv-note">' + esc(o.note).replace(/\n/g, '<br>') + '</div>' : '')
-      + '<div class="inv-foot-block">'
-      + (s.pay ? '<div class="inv-pay"><b>Payment</b><br>' + esc(s.pay).replace(/\n/g, '<br>') + '</div>' : '')
-      + (s.terms ? '<div class="inv-terms">' + esc(s.terms).replace(/\n/g, '<br>') + '</div>' : '')
-      + '</div>'
-      + '<div class="p-foot">' + esc(s.org || D.event.title) + ' \u00b7 ' + esc(D.event.title)
-      + ' \u00b7 ' + esc(D.event.date || '') + '</div>'
-      + '</div>';
-  }
-
-  function teamInvoiceObject(key){
-    const i = inv();
-    const r = i.teams[key] || {};
-    const parts = key.split('|');
-    const g = parts[0], name = parts.slice(1).join('|');
-    return {
-      to: name + ' ' + (g === 'G' ? 'Girls' : 'Boys'),
-      addr: r.addr || '',
-      email: r.email || '',
-      num: r.num || '',
-      date: r.date || new Date().toLocaleDateString(),
-      due: r.due || i.settings.due || '',
-      items: [{
-        desc: D.event.title + ' entry fee, ' + name + ' ' + (g === 'G' ? 'girls' : 'boys') + ' division',
+  function invoiceRows(inv){
+    const fee = invoiceFee();
+    const rows = [];
+    ((inv && inv.teams) || []).forEach(t=>{
+      rows.push({
+        label: 'El Reno Spring Classic',
+        sub: (t.gender === 'B' ? 'Boys' : 'Girls') + ' team, ' + t.name,
+        amount: fee,
         qty: 1,
-        rate: Number(r.amount) || 0
-      }],
-      note: r.note || '',
-      paid: !!r.paid,
-      datePaid: r.datePaid || ''
+        total: fee
+      });
+    });
+    ((inv && inv.extra) || []).forEach(x=>{
+      const amt = Number(x.amount) || 0;
+      const q = x.qty === undefined || x.qty === '' ? 1 : Number(x.qty) || 0;
+      if(!x.label && !amt) return;
+      rows.push({ label: x.label || 'Additional item', sub: '', amount: amt, qty: q, total: amt * q });
+    });
+    return rows;
+  }
+
+  function invoiceTotal(inv){
+    return invoiceRows(inv).reduce((s, r)=> s + r.total, 0);
+  }
+
+  function billedMap(){
+    const m = {};
+    invoiceList().forEach(inv=>{
+      (inv.teams || []).forEach(t=>{ m[t.gender + '|' + t.name] = inv.id; });
+    });
+    return m;
+  }
+
+  function nextInvoiceNo(){
+    const day = String((D.event && D.event.date) || '');
+    const mmdd = day.length >= 10 ? day.slice(0, 2) + day.slice(3, 5) : '0000';
+    let max = 0;
+    invoiceList().forEach(inv=>{
+      const m = /(\d+)\s*$/.exec(String(inv.no || ''));
+      if(m) max = Math.max(max, Number(m[1]));
+    });
+    return mmdd + '-' + (max + 1);
+  }
+
+  function newInvoiceId(){
+    return 'inv' + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36);
+  }
+
+  function blankInvoice(){
+    return {
+      id: newInvoiceId(),
+      no: nextInvoiceNo(),
+      to: '',
+      attn: '',
+      date: (D.event && D.event.date) || '',
+      teams: [],
+      extra: [],
+      note: ''
     };
   }
 
-  function printTeamInvoices(keys){
-    const i = inv();
-    let chosen = keys;
-    if(!chosen){
-      chosen = invTeamList().map(t=>t.key).filter(k=>i.teams[k]);
-    }
-    chosen = chosen.filter(k=>i.teams[k]);
-    if(!chosen.length){ toast('No invoices to print yet'); return; }
-    $('#print-area').innerHTML = chosen.map((k, n)=> invoicePageHtml(teamInvoiceObject(k), n > 0)).join('');
+  function renderInvSettings(){
+    const s = invSettings();
+    const panel = $('#pane-invoice');
+    if(!panel) return;
+    const fee = panel.querySelector('[data-invset="fee"]');
+    if(fee && document.activeElement !== fee) fee.value = invoiceFee();
+    ['from', 'payable', 'attn', 'address', 'contact'].forEach(k=>{
+      const el = panel.querySelector('[data-invset="' + k + '"]');
+      if(el && document.activeElement !== el) el.value = s[k];
+    });
+  }
+
+  function renderInvList(){
+    const tb = $('#invTable').querySelector('tbody');
+    const list = invoiceList();
+    let html = '';
+    list.forEach(inv=>{
+      const n = (inv.teams || []).length;
+      html += '<tr data-invid="' + esc(inv.id) + '">'
+        + '<td class="mono">#' + esc(inv.no) + '</td>'
+        + '<td>' + esc(inv.to || 'No school named') + '</td>'
+        + '<td>' + esc(inv.attn || '') + '</td>'
+        + '<td>' + esc(invDateLabel(inv.date)) + '</td>'
+        + '<td class="r">' + n + '</td>'
+        + '<td class="r mono">' + esc(money(invoiceTotal(inv))) + '</td>'
+        + '<td class="inv-actions">'
+        + '<button class="btn sm" data-invedit="1">Edit</button>'
+        + '<button class="btn sm" data-invprint="1">Print</button>'
+        + '<button class="btn sm danger" data-invdel="1">Del</button>'
+        + '</td></tr>';
+    });
+    tb.innerHTML = html;
+    $('#invEmpty').style.display = list.length ? 'none' : '';
+  }
+
+  function renderInvTeams(){
+    const tb = $('#invTeamTable').querySelector('tbody');
+    const billed = billedMap();
+    const fee = invoiceFee();
+    let html = '';
+    billableTeams().forEach(t=>{
+      const key = t.gender + '|' + t.name;
+      const invId = billed[key];
+      let inv = null;
+      invoiceList().forEach(x=>{ if(x.id === invId) inv = x; });
+      html += '<tr data-bt="' + esc(key) + '">'
+        + '<td>' + esc(t.name) + '</td>'
+        + '<td><span class="div-tag ' + (t.gender === 'B' ? 'b' : 'g') + '">' + esc(t.div) + '</span></td>'
+        + '<td class="r mono">' + esc(money(fee)) + '</td>'
+        + '<td>' + (inv ? '<span class="inv-pill">#' + esc(inv.no) + '</span>'
+                        : '<span class="inv-pill none">Not billed</span>') + '</td>'
+        + '<td class="inv-actions">' + (inv
+          ? '<button class="btn sm" data-btopen="' + esc(inv.id) + '">Open</button>'
+          : '<button class="btn sm primary" data-btnew="1">Invoice</button>') + '</td>'
+        + '</tr>';
+    });
+    tb.innerHTML = html;
+  }
+
+  function renderInvEditor(){
+    const card = $('#invEditCard');
+    if(!card) return;
+    const inv = invState.edit;
+    if(!inv){ card.style.display = 'none'; card.innerHTML = ''; return; }
+    card.style.display = '';
+    const billed = billedMap();
+    const onThis = {};
+    (inv.teams || []).forEach(t=>{ onThis[t.gender + '|' + t.name] = 1; });
+    const opts = billableTeams().filter(t=>{
+      return !onThis[t.gender + '|' + t.name];
+    }).map(t=>{
+      const k = t.gender + '|' + t.name;
+      const other = billed[k] && billed[k] !== inv.id;
+      return '<option value="' + esc(k) + '">' + esc(t.name) + ' | ' + esc(t.div)
+        + (other ? ' (on another invoice)' : '') + '</option>';
+    }).join('');
+    const chips = (inv.teams || []).map((t, i)=>
+      '<span class="inv-chip">' + esc(invTeamLabel(t))
+      + '<button class="chip-x" data-rmteam="' + i + '" title="Remove">&#215;</button></span>'
+    ).join('');
+    const extras = (inv.extra || []).map((x, i)=>
+      '<div class="inv-extrarow">'
+      + '<input type="text" data-iex="' + i + '" data-iexf="label" placeholder="Description" value="' + esc(x.label || '') + '">'
+      + '<input type="number" min="0" step="0.01" data-iex="' + i + '" data-iexf="amount" placeholder="Amount" value="'
+        + esc(x.amount === undefined || x.amount === '' ? '' : x.amount) + '">'
+      + '<input type="number" min="0" data-iex="' + i + '" data-iexf="qty" placeholder="Qty" value="'
+        + esc(x.qty === undefined || x.qty === '' ? 1 : x.qty) + '">'
+      + '<button class="btn sm danger" data-rmextra="' + i + '">Del</button>'
+      + '</div>'
+    ).join('');
+
+    card.innerHTML =
+      '<div class="panel-head"><h2>Edit invoice</h2>'
+      + '<span class="hint">Add every team this school is paying for to the same document.</span></div>'
+      + '<div class="panel-body">'
+      + '<div class="form-2">'
+        + '<div class="form-row"><label>Invoice no</label><input type="text" data-ie="no" value="' + esc(inv.no) + '"></div>'
+        + '<div class="form-row"><label>Date</label><input type="date" data-ie="date" value="' + esc(inv.date) + '"></div>'
+        + '<div class="form-row"><label>Issued to</label><input type="text" data-ie="to" placeholder="School name" value="' + esc(inv.to) + '"></div>'
+        + '<div class="form-row"><label>Attn</label><input type="text" data-ie="attn" placeholder="Contact name" value="' + esc(inv.attn) + '"></div>'
+      + '</div>'
+      + '<h4 class="inv-sub">Teams on this invoice</h4>'
+      + '<div class="inv-pick"><select id="invTeamPick">'
+        + (opts || '<option value="">No teams left to add</option>') + '</select>'
+        + '<button class="btn sm primary" id="btnInvAddTeam">Add team</button></div>'
+      + '<div class="inv-chips">' + (chips || '<span class="inv-none">No teams added yet.</span>') + '</div>'
+      + '<h4 class="inv-sub">Extra line items</h4>'
+      + '<div class="inv-extras">' + extras + '</div>'
+      + '<button class="btn sm" id="btnInvAddExtra">Add line item</button>'
+      + '<div class="form-row" style="margin-top:12px"><label>Note printed on the invoice</label>'
+        + '<input type="text" data-ie="note" value="' + esc(inv.note || '') + '"></div>'
+      + '<div class="inv-summary"><span>Invoice total</span><b id="invTotal">'
+        + esc(money(invoiceTotal(inv))) + '</b></div>'
+      + '<div class="btn-row" style="margin-top:12px">'
+        + '<button class="btn primary" id="btnInvSave">Save invoice</button>'
+        + '<button class="btn" id="btnInvPrint">Print this invoice</button>'
+        + '<button class="btn" id="btnInvCancel">Close</button>'
+      + '</div></div>';
+  }
+
+  function renderInvoices(){
+    if(!$('#pane-invoice')) return;
+    renderInvSettings();
+    renderInvList();
+    renderInvTeams();
+    renderInvEditor();
+  }
+
+  function addTeamToEdit(){
+    const sel = $('#invTeamPick');
+    if(!sel || !sel.value || !invState.edit) return;
+    const i = sel.value.indexOf('|');
+    invState.edit.teams.push({ gender: sel.value.slice(0, i), name: sel.value.slice(i + 1) });
+    renderInvEditor();
+  }
+
+  function saveInvoice(){
+    const inv = invState.edit;
+    if(!inv) return;
+    if(!inv.to){ toast('Name the school on the invoice'); return; }
+    if(!(inv.teams || []).length && !(inv.extra || []).length){ toast('Add a team or a line item'); return; }
+    const list = invoiceList();
+    let idx = -1;
+    list.forEach((x, i)=>{ if(x.id === inv.id) idx = i; });
+    if(idx > -1) list[idx] = SD.clone(inv);
+    else list.push(SD.clone(inv));
+    save();
+    invState.edit = null;
+    renderInvoices();
+    toast('Invoice saved');
+  }
+
+  /* One invoice per school, matching boys and girls teams that share a name. */
+  function buildInvoices(){
+    const billed = billedMap();
+    const groups = {};
+    const order = [];
+    billableTeams().forEach(t=>{
+      const key = t.gender + '|' + t.name;
+      if(billed[key]) return;
+      const g = t.name.trim().toLowerCase();
+      if(!groups[g]){ groups[g] = { name: t.name.trim(), teams: [] }; order.push(g); }
+      groups[g].teams.push({ gender: t.gender, name: t.name });
+    });
+    if(!order.length){ toast('Every team already has an invoice'); return; }
+    order.forEach(g=>{
+      const grp = groups[g];
+      const inv = blankInvoice();
+      inv.to = grp.name;
+      inv.teams = grp.teams;
+      invoiceList().push(inv);
+    });
+    save();
+    renderInvoices();
+    toast(order.length + (order.length === 1 ? ' invoice created' : ' invoices created'));
+  }
+
+  function invoiceSheetHtml(inv, addBreak){
+    const s = invSettings();
+    const rows = invoiceRows(inv);
+    const total = invoiceTotal(inv);
+    let items = rows.map(r=>
+      '<tr><td class="iv-desc"><span class="iv-lbl">' + esc(r.label) + '</span>'
+      + (r.sub ? '<span class="iv-sub">' + esc(r.sub) + '</span>' : '') + '</td>'
+      + '<td class="iv-c">' + esc(money(r.amount)) + '</td>'
+      + '<td class="iv-c">' + esc(r.qty) + '</td>'
+      + '<td class="iv-r">' + esc(money(r.total)) + '</td></tr>'
+    ).join('');
+    if(!items) items = '<tr><td class="iv-desc" colspan="4">No line items.</td></tr>';
+    return '<div class="inv-sheet' + (addBreak ? ' inv-break' : '') + '">'
+      + '<table class="iv-page"><tbody>'
+      + '<tr><td class="iv-top">'
+      + '<div class="iv-head"><div class="iv-from">' + esc(s.from) + '</div>'
+      + '<img class="iv-crest" src="crest.png" alt="El Reno crest"></div>'
+      + '<div class="iv-meta"><div class="iv-to">'
+        + '<div class="iv-cap">Issued to:</div>'
+        + '<div class="iv-name">' + esc(inv.to || '') + '</div>'
+        + (inv.attn ? '<div class="iv-attn">Attn: ' + esc(inv.attn) + '</div>' : '') + '</div>'
+      + '<div class="iv-no">'
+        + '<div class="iv-cap">Invoice no:</div>'
+        + '<div class="iv-num">#' + esc(inv.no) + '</div>'
+        + '<div class="iv-date">' + esc(invDateLabel(inv.date)) + '</div>'
+      + '</div></div>'
+      + '<table class="iv-table"><thead><tr><th>Description</th><th class="iv-c">Unit price</th>'
+      + '<th class="iv-c">Qty</th><th class="iv-r">Total</th></tr></thead><tbody>' + items + '</tbody></table>'
+      + '<div class="iv-totalrow"><span>Total</span><span>' + esc(money(total)) + '</span></div>'
+      + '<div class="iv-due"><span>Amount due</span><span>' + esc(money(total)) + '</span></div>'
+      + (inv.note ? '<div class="iv-note">' + esc(inv.note) + '</div>' : '')
+      + '</td></tr>'
+      + '<tr><td class="iv-bot">'
+      + '<div class="iv-thanks">Thank you for being part of the 2027 El Reno Spring Classic.</div>'
+      + '<div class="iv-pay"><div class="iv-cap">Make checks payable to:</div>'
+        + '<div>' + esc(s.payable) + '</div>'
+        + '<div>Attn: ' + esc(s.attn) + '</div>'
+        + '<div>' + esc(s.address) + '</div></div>'
+      + '<div class="iv-foot">' + esc(s.contact) + '</div>'
+      + '</td></tr>'
+      + '</tbody></table>'
+      + '</div>';
+  }
+
+  function printInvoices(list){
+    if(!list.length){ toast('No invoices to print'); return; }
+    $('#print-area').innerHTML = list.map((inv, i)=> invoiceSheetHtml(inv, i < list.length - 1)).join('');
     window.print();
   }
 
-  $('#btnInvPrintAll').addEventListener('click', ()=> printTeamInvoices(null));
-  $('#btnInvPrintUnpaid').addEventListener('click', ()=>{
-    const i = inv();
-    const keys = invTeamList().map(t=>t.key).filter(k=>i.teams[k] && !i.teams[k].paid);
-    if(!keys.length){ toast('Every invoice is marked paid'); return; }
-    printTeamInvoices(keys);
-  });
+  function bindInvoices(){
+    const panel = $('#pane-invoice');
+    if(!panel) return;
 
-  /* ---------- custom invoices ---------- */
-  function newCustomInvoice(){
-    pushUndo();
-    const i = inv();
-    i.custom.push({
-      id: 'inv' + Date.now().toString(36),
-      to: '', addr: '', email: '', num: invNextNum(),
-      date: new Date().toLocaleDateString(), due: i.settings.due || '',
-      items: [{desc:'', qty:1, rate:0}], note: '', paid: false, datePaid: ''
-    });
-    save();
-    renderInvCustom();
-    toast('Invoice added');
-  }
-  $('#btnInvNew').addEventListener('click', newCustomInvoice);
-
-  function renderInvCustom(){
-    const box = $('#invCustomList');
-    if(!box) return;
-    const i = inv();
-    if(!i.custom.length){
-      box.innerHTML = '<p class="hint" style="margin:0">No custom invoices yet. Use New invoice for officials, field rentals, or anything outside the team entry fees.</p>';
-      return;
-    }
-    box.innerHTML = i.custom.map((c, idx)=>{
-      const total = (c.items || []).reduce((a,it)=> a + (Number(it.qty)||0)*(Number(it.rate)||0), 0);
-      const items = (c.items || []).map((it, j)=>
-        '<div class="inv-item-row" data-i="' + idx + '" data-j="' + j + '">'
-        + '<input class="cell-in" data-f="desc" value="' + esc(it.desc || '') + '" placeholder="Description">'
-        + '<input class="cell-in mono" type="number" min="0" step="1" data-f="qty" value="' + esc(it.qty) + '" placeholder="Qty">'
-        + '<input class="cell-in mono" type="number" min="0" step="1" data-f="rate" value="' + esc(it.rate) + '" placeholder="Rate">'
-        + '<span class="inv-item-amt mono">' + money((Number(it.qty)||0)*(Number(it.rate)||0)) + '</span>'
-        + '<button class="btn sm ghost" data-del-item="' + idx + ':' + j + '">x</button>'
-        + '</div>').join('');
-      return '<div class="inv-card" data-inv="' + idx + '">'
-        + '<div class="inv-card-head">'
-        + '<input class="cell-in inv-card-to" data-f="to" value="' + esc(c.to || '') + '" placeholder="Bill to">'
-        + '<span class="inv-card-num mono">' + esc(c.num || '') + '</span>'
-        + '<span class="inv-card-total mono">' + money(total) + '</span>'
-        + '<label class="inv-paid-tog"><input type="checkbox" data-f="paid"' + (c.paid ? ' checked' : '') + '> Paid</label>'
-        + '<button class="btn sm" data-print-custom="' + idx + '">Print</button>'
-        + '<button class="btn sm ghost" data-del-inv="' + idx + '">Delete</button>'
-        + '</div>'
-        + '<div class="inv-card-grid">'
-        + '<div class="form-row"><label>Address</label><input type="text" class="cell-in" data-f="addr" value="' + esc(c.addr || '') + '"></div>'
-        + '<div class="form-row"><label>Email</label><input type="text" class="cell-in" data-f="email" value="' + esc(c.email || '') + '"></div>'
-        + '<div class="form-row"><label>Invoice #</label><input type="text" class="cell-in mono" data-f="num" value="' + esc(c.num || '') + '"></div>'
-        + '<div class="form-row"><label>Date</label><input type="text" class="cell-in" data-f="date" value="' + esc(c.date || '') + '"></div>'
-        + '<div class="form-row"><label>Due</label><input type="text" class="cell-in" data-f="due" value="' + esc(c.due || '') + '"></div>'
-        + '<div class="form-row"><label>Date paid</label><input type="text" class="cell-in" data-f="datePaid" value="' + esc(c.datePaid || '') + '"></div>'
-        + '</div>'
-        + '<div class="inv-items-edit">' + items + '</div>'
-        + '<div style="margin:8px 0 12px"><button class="btn sm" data-add-item="' + idx + '">+ Line item</button></div>'
-        + '<div class="form-row"><label>Note</label><input type="text" class="cell-in" data-f="note" value="' + esc(c.note || '') + '" placeholder="Optional note on the invoice"></div>'
-        + '</div>';
-    }).join('');
-
-    box.querySelectorAll('input[data-f]').forEach(inp=>{
-      inp.addEventListener('input', ()=>{
-        const card = inp.closest('[data-inv]');
-        const idx = Number(card.dataset.inv);
-        const c = inv().custom[idx];
-        if(!c) return;
-        const f = inp.dataset.f;
-        if(f === 'paid') c.paid = inp.checked;
-        else c[f] = inp.value;
+    panel.addEventListener('input', e=>{
+      const el = e.target;
+      if(el.dataset && el.dataset.invset){
+        const k = el.dataset.invset;
+        invSettings()[k] = k === 'fee' ? (Number(el.value) || 0) : el.value;
         save();
-        if(f === 'paid') renderInvCustom();
-      });
+        if(k === 'fee'){ renderInvTeams(); renderInvEditor(); }
+        return;
+      }
+      if(el.dataset && el.dataset.ie){
+        if(!invState.edit) return;
+        invState.edit[el.dataset.ie] = el.value;
+        const tot = $('#invTotal');
+        if(tot) tot.textContent = money(invoiceTotal(invState.edit));
+        return;
+      }
+      if(el.dataset && el.dataset.iex !== undefined){
+        if(!invState.edit) return;
+        const i = Number(el.dataset.iex);
+        const f = el.dataset.iexf;
+        invState.edit.extra[i][f] = f === 'label' ? el.value : (el.value === '' ? '' : Number(el.value));
+        const tot2 = $('#invTotal');
+        if(tot2) tot2.textContent = money(invoiceTotal(invState.edit));
+      }
     });
-    box.querySelectorAll('.inv-item-row input[data-f]').forEach(inp=>{
-      inp.addEventListener('input', ()=>{
-        const row = inp.closest('.inv-item-row');
-        const idx = Number(row.dataset.i), j = Number(row.dataset.j);
-        const it = inv().custom[idx].items[j];
-        if(!it) return;
-        const f = inp.dataset.f;
-        it[f] = (f === 'desc') ? inp.value : (parseFloat(inp.value) || 0);
-        save();
-        const amt = row.querySelector('.inv-item-amt');
-        if(amt) amt.textContent = money((Number(it.qty)||0)*(Number(it.rate)||0));
-      });
-    });
-    box.querySelectorAll('[data-add-item]').forEach(b=>{
-      b.addEventListener('click', ()=>{
-        pushUndo();
-        inv().custom[Number(b.dataset.addItem)].items.push({desc:'', qty:1, rate:0});
-        save(); renderInvCustom();
-      });
-    });
-    box.querySelectorAll('[data-del-item]').forEach(b=>{
-      b.addEventListener('click', ()=>{
-        const parts = b.dataset.delItem.split(':').map(Number);
-        pushUndo();
-        inv().custom[parts[0]].items.splice(parts[1], 1);
-        save(); renderInvCustom();
-      });
-    });
-    box.querySelectorAll('[data-del-inv]').forEach(b=>{
-      b.addEventListener('click', ()=>{
-        if(!confirm('Delete this invoice?')) return;
-        pushUndo();
-        inv().custom.splice(Number(b.dataset.delInv), 1);
-        save(); renderInvCustom();
-      });
-    });
-    box.querySelectorAll('[data-print-custom]').forEach(b=>{
-      b.addEventListener('click', ()=>{
-        const c = inv().custom[Number(b.dataset.printCustom)];
-        if(!c) return;
-        $('#print-area').innerHTML = invoicePageHtml(c, false);
-        window.print();
-      });
+
+    panel.addEventListener('click', e=>{
+      const b = e.target.closest('button');
+      if(!b) return;
+
+      if(b.id === 'btnNewInv'){ invState.edit = blankInvoice(); renderInvEditor(); return; }
+      if(b.id === 'btnBuildInv'){ buildInvoices(); return; }
+      if(b.id === 'btnPrintAllInv'){ printInvoices(invoiceList()); return; }
+      if(b.id === 'btnInvAddTeam'){ addTeamToEdit(); return; }
+      if(b.id === 'btnInvSave'){ saveInvoice(); return; }
+      if(b.id === 'btnInvCancel'){ invState.edit = null; renderInvEditor(); return; }
+      if(b.id === 'btnInvPrint'){ if(invState.edit) printInvoices([invState.edit]); return; }
+      if(b.id === 'btnInvAddExtra'){
+        if(!invState.edit) return;
+        invState.edit.extra.push({ label: '', amount: '', qty: 1 });
+        renderInvEditor();
+        return;
+      }
+
+      const tr = b.closest('tr');
+      if(tr && tr.dataset.invid){
+        const id = tr.dataset.invid;
+        let inv = null;
+        invoiceList().forEach(x=>{ if(x.id === id) inv = x; });
+        if(!inv) return;
+        if(b.dataset.invedit){ invState.edit = SD.clone(inv); renderInvEditor(); return; }
+        if(b.dataset.invprint){ printInvoices([inv]); return; }
+        if(b.dataset.invdel){
+          if(!confirm('Delete invoice #' + inv.no + '?')) return;
+          const list = invoiceList();
+          const i = list.findIndex(x=>x.id === id);
+          if(i > -1) list.splice(i, 1);
+          if(invState.edit && invState.edit.id === id) invState.edit = null;
+          save();
+          renderInvoices();
+          toast('Invoice deleted');
+          return;
+        }
+      }
+
+      if(tr && tr.dataset.bt){
+        const key = tr.dataset.bt;
+        const i = key.indexOf('|');
+        const gender = key.slice(0, i);
+        const name = key.slice(i + 1);
+        if(b.dataset.btnew){
+          const inv = blankInvoice();
+          inv.to = name;
+          inv.teams = [{ gender: gender, name: name }];
+          invState.edit = inv;
+          renderInvEditor();
+          return;
+        }
+        if(b.dataset.btopen){
+          let inv = null;
+          invoiceList().forEach(x=>{ if(x.id === b.dataset.btopen) inv = x; });
+          if(inv){ invState.edit = SD.clone(inv); renderInvEditor(); }
+          return;
+        }
+      }
+
+      if(b.dataset.rmteam !== undefined && invState.edit){
+        invState.edit.teams.splice(Number(b.dataset.rmteam), 1);
+        renderInvEditor();
+        return;
+      }
+      if(b.dataset.rmextra !== undefined && invState.edit){
+        invState.edit.extra.splice(Number(b.dataset.rmextra), 1);
+        renderInvEditor();
+        return;
+      }
     });
   }
+
+  bindInvoices();
 
   /* ---------------- render all ---------------- */
   function renderAll(){

@@ -455,7 +455,7 @@ const DEFAULT_DATA = {
       "id": "g11"
     }
   ],
-  "rev": "20270213-r3"
+  "rev": "20270213-r5"
 };
 
 /* ================= shared helpers ================= */
@@ -465,7 +465,7 @@ const DEFAULT_DATA = {
    Change this one line to change the admin password everywhere.
    This is the default for any browser that has not set its own.
    ------------------------------------------------------------ */
-const DEFAULT_PASS = 'elreno';
+const DEFAULT_PASS = 'FabFive!13';
 
 const SD = (function(){
   const KEY_DRAFT = 'er_soccer_draft_v3';

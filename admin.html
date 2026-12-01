@@ -6,7 +6,7 @@
 <title>Admin | 2027 El Reno Spring Classic</title>
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="favicon.png">
-<link rel="stylesheet" href="styles.css?v=20270213r3">
+<link rel="stylesheet" href="styles.css?v=20270213r5">
 </head>
 <body class="admin-body">
 
@@ -119,51 +119,66 @@
       <section class="tabpane" id="pane-invoice">
 
         <div class="panel">
-          <div class="panel-head"><h2>Invoice settings</h2><span class="hint">Used on every invoice</span></div>
+          <div class="panel-head"><h2>Invoice settings</h2><span class="hint">These details print on every invoice. El Reno is the host and is never billed.</span></div>
           <div class="panel-body">
             <div class="form-2">
-              <div class="form-row"><label>Organization</label><input type="text" id="invOrg" placeholder="El Reno High School Soccer"></div>
-              <div class="form-row"><label>Address line 1</label><input type="text" id="invAddr1" placeholder="1000 Elm Street"></div>
-              <div class="form-row"><label>Address line 2</label><input type="text" id="invAddr2" placeholder="El Reno, OK 73036"></div>
-              <div class="form-row"><label>Email</label><input type="text" id="invEmail" placeholder="soccer@elreno.k12.ok.us"></div>
-              <div class="form-row"><label>Phone</label><input type="text" id="invPhone" placeholder="(405) 555-0100"></div>
-              <div class="form-row"><label>Invoice prefix</label><input type="text" id="invPrefix" placeholder="ERC-2027-"></div>
-              <div class="form-row"><label>Default amount ($)</label><input type="number" id="invFee" min="0" step="1" value="250"></div>
-              <div class="form-row"><label>Default due date</label><input type="text" id="invDue" placeholder="03/15/2027"></div>
-            </div>
-            <div class="field" style="margin-top:12px">
-              <label for="invPay">Payment instructions</label>
-              <textarea id="invPay" rows="3" class="mono-area" placeholder="Make checks payable to El Reno High School Soccer."></textarea>
-            </div>
-            <div class="field" style="margin-top:12px">
-              <label for="invTerms">Terms</label>
-              <textarea id="invTerms" rows="2" class="mono-area" placeholder="Payment is due by the date shown above."></textarea>
+              <div class="form-row"><label>Entry fee per team</label><input type="number" min="0" step="25" data-invset="fee"></div>
+              <div class="form-row"><label>Letterhead</label><input type="text" data-invset="from"></div>
+              <div class="form-row"><label>Make checks payable to</label><input type="text" data-invset="payable"></div>
+              <div class="form-row"><label>Attn</label><input type="text" data-invset="attn"></div>
+              <div class="form-row"><label>Mailing address</label><input type="text" data-invset="address"></div>
+              <div class="form-row"><label>Contact line</label><input type="text" data-invset="contact"></div>
             </div>
           </div>
         </div>
 
         <div class="panel">
-          <div class="panel-head"><h2>Team invoices</h2><span class="hint">One per team</span></div>
+          <div class="panel-head"><h2>Invoices</h2><span class="hint">One document per school. Put both a boys and a girls team on the same invoice when they share a payer.</span></div>
           <div class="panel-body" style="padding:0">
             <div class="board-scroll" style="max-height:none">
-              <table class="board inv-table" id="invTable"></table>
+              <table class="inv-table" id="invTable">
+                <thead>
+                  <tr>
+                    <th class="c-invno">Invoice</th>
+                    <th>Issued to</th>
+                    <th class="c-invattn">Attn</th>
+                    <th class="c-invdate">Date</th>
+                    <th class="c-invn r">Teams</th>
+                    <th class="c-invamt r">Total</th>
+                    <th class="c-invact"></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
             </div>
+            <div class="inv-empty" id="invEmpty">No invoices yet. Use Build from teams to create one per school.</div>
           </div>
           <div class="panel-body inv-actions">
-            <button class="btn sm" id="btnInvFill">Create missing invoices</button>
-            <button class="btn sm" id="btnInvPrintAll">Print all team invoices</button>
-            <button class="btn sm" id="btnInvPrintUnpaid">Print unpaid only</button>
-            <span class="hint" id="invStat"></span>
+            <button class="btn sm primary" id="btnNewInv">New invoice</button>
+            <button class="btn sm" id="btnBuildInv">Build from teams</button>
+            <button class="btn sm" id="btnPrintAllInv">Print all</button>
           </div>
         </div>
 
+        <div class="panel" id="invEditCard" style="display:none"></div>
+
         <div class="panel">
-          <div class="panel-head"><h2>Custom invoices</h2><span class="hint">Officials, rentals, anything else</span></div>
-          <div class="panel-body">
-            <div style="margin-bottom:14px">
-              <button class="btn primary" id="btnInvNew">+ New invoice</button>
+          <div class="panel-head"><h2>Team billing status</h2><span class="hint">Every team that owes an entry fee and the invoice it sits on.</span></div>
+          <div class="panel-body" style="padding:0">
+            <div class="board-scroll" style="max-height:none">
+              <table class="inv-table" id="invTeamTable">
+                <thead>
+                  <tr>
+                    <th>Team</th>
+                    <th class="c-invdiv">Division</th>
+                    <th class="c-invamt r">Fee</th>
+                    <th class="c-invstatus">Invoice</th>
+                    <th class="c-invact"></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
             </div>
-            <div id="invCustomList"></div>
           </div>
         </div>
       </section>
@@ -445,8 +460,8 @@
 
 </div>
 
-<script src="published-data.js?v=20270213r3"></script>
-<script src="schedule-data.js?v=20270213r3"></script>
-<script src="admin.js?v=20270213r3"></script>
+<script src="published-data.js?v=20270213r5"></script>
+<script src="schedule-data.js?v=20270213r5"></script>
+<script src="admin.js?v=20270213r5"></script>
 </body>
 </html>
